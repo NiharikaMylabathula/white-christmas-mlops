@@ -1,0 +1,85 @@
+# The 11 Kalshi "snow on Christmas" settlement stations.
+# ghcn_id: NOAA GHCN-Daily station used for historical labels.
+# kalshi_series: Kalshi series ticker for the Dec 25 snow market (from the market URLs on kalshi.com/christmas).
+# Coordinates are approximate airport/park locations, used for Open-Meteo forecasts.
+
+target_date: "2026-12-25"
+
+stations:
+  - code: KMSP
+    city: Minneapolis
+    ghcn_id: USW00014922
+    lat: 44.883
+    lon: -93.229
+    tz: America/Chicago
+    kalshi_series: KXSNOWXMASMSP
+  - code: KPIT
+    city: Pittsburgh
+    ghcn_id: USW00094823
+    lat: 40.485
+    lon: -80.214
+    tz: America/New_York
+    kalshi_series: KXSNOWXMASPIT
+  - code: KDTW
+    city: Detroit
+    ghcn_id: USW00094847
+    lat: 42.231
+    lon: -83.331
+    tz: America/Detroit
+    kalshi_series: KXSNOWXMASDET
+  - code: KMKE
+    city: Milwaukee
+    ghcn_id: USW00014839
+    lat: 42.955
+    lon: -87.904
+    tz: America/Chicago
+    kalshi_series: KXSNOWXMASMKE
+  - code: KDEN
+    city: Denver
+    ghcn_id: USW00003017
+    lat: 39.847
+    lon: -104.656
+    tz: America/Denver
+    kalshi_series: KXSNOWXMASDEN
+  - code: KORD
+    city: Chicago
+    ghcn_id: USW00094846
+    lat: 41.995
+    lon: -87.934
+    tz: America/Chicago
+    kalshi_series: KXSNOWXMASCHI
+  - code: KBOS
+    city: Boston
+    ghcn_id: USW00014739
+    lat: 42.361
+    lon: -71.010
+    tz: America/New_York
+    kalshi_series: KXSNOWXMASBOS
+  - code: KNYC
+    city: New York City
+    ghcn_id: USW00094728
+    lat: 40.779
+    lon: -73.969
+    tz: America/New_York
+    kalshi_series: KXNYCSNOWXMAS
+  - code: KPHL
+    city: Philadelphia
+    ghcn_id: USW00013739
+    lat: 39.873
+    lon: -75.227
+    tz: America/New_York
+    kalshi_series: KXSNOWXMASPHIL
+  - code: KSEA
+    city: Seattle
+    ghcn_id: USW00024233
+    lat: 47.444
+    lon: -122.314
+    tz: America/Los_Angeles
+    kalshi_series: KXSNOWXMASSEA
+  - code: KDCA
+    city: Washington, DC
+    ghcn_id: USW00013743
+    lat: 38.848
+    lon: -77.034
+    tz: America/New_York
+    kalshi_series: KXSNOWXMASDC

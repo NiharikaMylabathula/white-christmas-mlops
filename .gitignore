@@ -1,0 +1,12 @@
+*.egg-info/
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+data/processed/
+data/raw/ghcn_*.csv
+data/raw/multimodel_*.csv
+data/raw/prevruns_*.csv
+mlflow.db
+mlruns/

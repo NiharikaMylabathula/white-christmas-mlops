@@ -1,0 +1,43 @@
+name: Weekly retrain
+
+on:
+  schedule:
+    - cron: "41 9 * * 0"     # Sundays, ~4:41am ET
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write       # also enable: Settings > Actions > General > "Allow GitHub Actions to create pull requests"
+
+concurrency:
+  group: snowcast-retrain
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,ml]"
+      - run: pytest -q
+      - name: Fetch fresh data (raw files are not stored in git)
+        run: |
+          python -m snowcast.ingest.ghcn
+          python -m snowcast.ingest.openmeteo
+          python -m snowcast.ingest.multimodel
+      - name: Train, backtest, and run the registry gate
+        run: |
+          mkdir -p data/processed
+          python -m snowcast.train | tee data/processed/train_report.txt
+      - name: Open a pull request if a model was promoted
+        uses: peter-evans/create-pull-request@v6
+        with:
+          add-paths: models/
+          branch: retrain/weekly
+          commit-message: "Retrain: promoted model(s)"
+          title: "Weekly retrain: promoted model(s)"
+          body-path: data/processed/train_report.txt
+          delete-branch: true

@@ -1,0 +1,42 @@
+.PHONY: install test lint labels forecasts prices baseline features train predict experiments probe multimodel all
+
+install:
+	pip install -e ".[dev]"
+
+test:
+	pytest -q
+
+lint:
+	ruff check src tests
+
+labels:      ## NOAA station history (1991-today)
+	python -m snowcast.ingest.ghcn
+
+forecasts:   ## Open-Meteo archived forecasts, lead 1-7 days
+	python -m snowcast.ingest.openmeteo
+
+prices:      ## Kalshi snapshot, appended to price history
+	python -m snowcast.ingest.kalshi
+
+baseline:    ## Historical Dec 25 snow rate per station
+	python -m snowcast.baseline
+
+features:    ## Build the training table and print a data summary
+	python -m snowcast.features
+
+train:       ## Backtest, fit, and promote champion / fallback / challenger if they earn it
+	python -m snowcast.train
+
+predict:     ## Score today's forecast and append it to the prediction log
+	python -m snowcast.predict
+
+experiments: ## Reliability diagram + model variants on the same backtest
+	python -m snowcast.experiments
+
+probe:       ## Which Open-Meteo models offer snowfall, and since when?
+	python -m snowcast.probe_models
+
+multimodel:  ## Archived snowfall forecasts from 4 more weather models
+	python -m snowcast.ingest.multimodel
+
+all: labels forecasts multimodel baseline features train
