@@ -57,7 +57,7 @@ pip install -e ".[app]"
 make dashboard
 ```
 
-Deploy free on Streamlit Community Cloud: new app, this repo, branch `main`, main file `app/streamlit_app.py`.
+Check out the live dashboard here: https://white-christmas-mlops-gtqwz4y5x4btwbklgnbhem.streamlit.app/
 
 
 ## Known limitations
@@ -71,7 +71,3 @@ Deploy free on Streamlit Community Cloud: new app, this repo, branch `main`, mai
 - Seattle: the multi-model logistic model scored worse there than the simpler model in the backtest.
   It is published like the other stations and tracked.
 - Forecasts beyond 7 days have no skill; those days publish the climatology.
-
-## Dashboard
-
-Check out the live dashboard here: https://white-christmas-mlops-gtqwz4y5x4btwbklgnbhem.streamlit.app/
