@@ -1,10 +1,10 @@
-"""Score today's forecast for the target date and append it to the public prediction log.
+"""Score today's forecast for the target date and append it to the prediction log.
 
-The log is append-only: every run adds timestamped rows and nothing is ever edited, so the
+The log is append-only: every run adds timestamped rows, the
 git history proves what was predicted, and when.
 
 Lead time = days from today (US Eastern) to the target date. For each station:
-- lead 8+        : no forecast skill was measured, so we publish the climatology.
+- lead 8+        : no forecast skill was measured, so publish the climatology.
 - champion       : the multi-model logistic model (leads 1-6), source "model_vN".
 - fallback       : a station-effects logistic model (leads 1-7), source "fallback_vN", used when the
                    champion cannot run (lead 7, or a weather model's forecast is missing).
