@@ -46,6 +46,19 @@ make experiments
 `make all` downloads labels, archived forecasts and multi-model forecasts, builds the feature table and
 trains the models. `make experiments` compares model variants with a block bootstrap.
 
+## Dashboard
+
+`app/streamlit_app.py` is a Streamlit page (today's odds vs the Kalshi market, map, countdown chart, model
+registry, and a scoreboard that unlocks after Dec 25). It reads the CSV files from this repo on GitHub, so it
+updates itself whenever the daily job commits.
+
+```bash
+pip install -e ".[app]"
+make dashboard
+```
+
+Deploy free on Streamlit Community Cloud: new app, this repo, branch `main`, main file `app/streamlit_app.py`.
+
 ## Files that cannot be rebuilt
 
 `data/raw/kalshi_prices.csv` (Kalshi has no price history) and `data/predictions/` (the public record).

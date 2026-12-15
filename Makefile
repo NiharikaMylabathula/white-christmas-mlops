@@ -1,4 +1,4 @@
-.PHONY: install test lint labels forecasts prices baseline features train predict experiments probe multimodel all
+.PHONY: install test lint labels forecasts prices baseline features train predict experiments probe multimodel dashboard all
 
 install:
 	pip install -e ".[dev]"
@@ -7,7 +7,7 @@ test:
 	pytest -q
 
 lint:
-	ruff check src tests
+	ruff check src tests app
 
 labels:      ## NOAA station history (1991-today)
 	python -m snowcast.ingest.ghcn
@@ -38,5 +38,8 @@ probe:       ## Which Open-Meteo models offer snowfall, and since when?
 
 multimodel:  ## Archived snowfall forecasts from 4 more weather models
 	python -m snowcast.ingest.multimodel
+
+dashboard:   ## Run the dashboard locally, reading the files on disk
+	SNOWCAST_SOURCE=local streamlit run app/streamlit_app.py
 
 all: labels forecasts multimodel baseline features train

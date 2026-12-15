@@ -16,7 +16,7 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.5"]
 ml = ["mlflow>=2.12"]
 monitor = ["pandera>=0.20", "evidently>=0.4"]
-app = ["streamlit>=1.35", "plotly>=5.20"]
+app = ["streamlit>=1.60", "plotly>=5.20"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -33,3 +33,7 @@ line-length = 110
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/*" = ["E501"]
+"tests/test_dashboard.py" = ["E501"]
