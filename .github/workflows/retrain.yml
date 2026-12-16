@@ -16,6 +16,7 @@ concurrency:
 jobs:
   retrain:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,11 +24,30 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,ml]"
       - run: pytest -q
+      - name: Restore data fetched by an earlier attempt
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw/ghcn_*
+            data/raw/prevruns_*
+            data/raw/multimodel_*
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
       - name: Fetch fresh data (raw files are not stored in git)
+        timeout-minutes: 75
         run: |
           python -m snowcast.ingest.ghcn
-          python -m snowcast.ingest.openmeteo
-          python -m snowcast.ingest.multimodel
+          python -m snowcast.ingest.openmeteo --strict --resume
+          python -m snowcast.ingest.multimodel --strict --resume
+      - name: Keep fetched data so a re-run resumes instead of starting over
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw/ghcn_*
+            data/raw/prevruns_*
+            data/raw/multimodel_*
+          key: raw-${{ github.run_id }}
       - name: Train, backtest, and run the registry gate
         run: |
           mkdir -p data/processed

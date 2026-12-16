@@ -5,8 +5,12 @@
   Training and serving use the SAME variables, so there's no train/serve skew.
 
 Previous-runs requests are split into one request per winter (Nov 1 - Mar 31) and retried,
-because one giant multi-year request times out.
+because one giant multi-year request times out. A winter that still fails after every retry
+is reported as missing (df.attrs["missing"]); with --strict the run fails instead of training
+on data with holes, and with --resume stations already fetched are not downloaded again.
 """
+import argparse
+import sys
 import time
 from datetime import date, timedelta
 
@@ -19,8 +23,11 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
 VARS = ["snowfall", "precipitation", "temperature_2m"]
 LEADS = range(1, 8)
-TIMEOUT = (10, 90)  # connect, read (seconds)
+TIMEOUT = (10, 180)  # connect, read (seconds); CI runners get slow answers from Open-Meteo
 RETRIES = 3
+PAUSE = 0.5          # seconds between successful requests, to stay polite
+PASSES = 3           # chunks that failed all retries get this many whole passes
+COOLDOWN = 60        # seconds to wait between passes
 
 
 def _sum(s: pd.Series) -> float:
@@ -62,6 +69,7 @@ def _get(url: str, params: dict) -> dict | None:
             time.sleep(10 * attempt)
             continue
         r.raise_for_status()
+        time.sleep(PAUSE)
         return r.json()
     print("    giving up on this request")
     return None
@@ -87,37 +95,94 @@ def season_chunks(start: str, end: str) -> list[tuple[str, str]]:
     return chunks
 
 
+def run_chunks(do_chunk, start: str, end: str, passes: int | None = None):
+    """Run do_chunk(a, b) for every winter. A chunk that returns None is retried in later
+    passes (after a cool-down). Returns (results, still_missing_chunks)."""
+    passes = passes or PASSES
+    pending, results = season_chunks(start, end), []
+    for n in range(1, passes + 1):
+        failed = []
+        for a, b in pending:
+            res = do_chunk(a, b)
+            if res is None:
+                failed.append((a, b))
+            else:
+                results.append(res)
+        pending = failed
+        if not pending:
+            break
+        print(f"    pass {n}/{passes}: {len(pending)} winter(s) still missing")
+        if n < passes:
+            time.sleep(COOLDOWN)
+    return results, pending
+
+
 def fetch_previous_runs(lat: float, lon: float, tz: str, start: str, end: str) -> pd.DataFrame:
+    """Daily archived forecasts. df.attrs["missing"] lists winters that could not be fetched."""
     hourly_vars = [f"{v}_previous_day{d}" for v in VARS for d in LEADS]
-    frames = []
-    for a, b in season_chunks(start, end):
+
+    def one(a: str, b: str):
         params = {"latitude": lat, "longitude": lon, "timezone": tz,
                   "hourly": ",".join(hourly_vars), "start_date": a, "end_date": b}
         data = _get(PREVIOUS_RUNS_URL, params)
         if data is None:
-            print(f"    skipped {a} -> {b}")
-            continue
+            return None
         daily = _daily(pd.DataFrame(data["hourly"]))
-        daily = daily.dropna(how="all", subset=[c for c in daily if c != "date"])
-        frames.append(daily)
-    if not frames:
-        return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True).drop_duplicates("date")
+        return daily.dropna(how="all", subset=[c for c in daily if c != "date"])
+
+    frames, missing = run_chunks(one, start, end)
+    df = (pd.concat(frames, ignore_index=True).drop_duplicates("date")
+          if frames else pd.DataFrame())
+    df.attrs["missing"] = missing
+    return df
 
 
-def main(start: str = "2023-11-01", end: str | None = None) -> None:
+def is_fresh(path, end: str, slack_days: int = 3) -> bool:
+    """True if a previously fetched file already reaches (almost) the end date."""
+    if not path.exists():
+        return False
+    try:
+        last = pd.to_datetime(pd.read_csv(path, usecols=["date"])["date"]).max()
+    except (ValueError, KeyError, pd.errors.EmptyDataError):
+        return False
+    return last >= pd.Timestamp(end) - pd.Timedelta(days=slack_days)
+
+
+def main(start: str = "2023-11-01", end: str | None = None,
+         strict: bool = False, resume: bool = False) -> int:
     end = end or (date.today() - timedelta(days=1)).isoformat()
     _, stations = load_config()
     RAW.mkdir(parents=True, exist_ok=True)
+    problems = []
     for s in stations:
+        path = RAW / f"prevruns_{s.code}.csv"
+        if resume and is_fresh(path, end):
+            print(f"{s.code}: already fetched, skipping")
+            continue
         print(f"{s.code}: fetching archived forecasts {start} -> {end}")
         df = fetch_previous_runs(s.lat, s.lon, s.tz, start, end)
+        missing = df.attrs.get("missing", [])
+        if df.empty or missing:
+            problems.append(f"{s.code}: " + ("NO DATA" if df.empty else f"missing {missing}"))
+            if strict:  # never save a file with holes: it would look complete next time
+                continue
         if df.empty:
-            print(f"{s.code}: NO DATA returned")
             continue
-        df.to_csv(RAW / f"prevruns_{s.code}.csv", index=False)
+        df.to_csv(path, index=False)
         print(f"{s.code}: {len(df):,} days ({df['date'].min()} -> {df['date'].max()})")
+    if problems:
+        print("\nINCOMPLETE DATA:\n  " + "\n  ".join(problems))
+        return 1 if strict else 0
+    return 0
+
+
+def cli_args(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--strict", action="store_true", help="fail (exit 1) if any winter is missing")
+    ap.add_argument("--resume", action="store_true", help="skip stations that are already fetched")
+    return ap.parse_args(argv)
 
 
 if __name__ == "__main__":
-    main()
+    a = cli_args()
+    sys.exit(main(strict=a.strict, resume=a.resume))

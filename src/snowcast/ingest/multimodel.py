@@ -3,13 +3,22 @@
 Each model is requested on its own, so we never depend on how Open-Meteo suffixes columns in
 multi-model responses. Missing hours stay missing (never turned into zero snow).
 """
+import sys
 import time
 
 import numpy as np
 import pandas as pd
 
 from snowcast.config import RAW, load_config
-from snowcast.ingest.openmeteo import FORECAST_URL, LEADS, PREVIOUS_RUNS_URL, _get, season_chunks
+from snowcast.ingest.openmeteo import (
+    FORECAST_URL,
+    LEADS,
+    PREVIOUS_RUNS_URL,
+    _get,
+    cli_args,
+    is_fresh,
+    run_chunks,
+)
 
 MODELS = {"icon": "icon_seamless", "gem": "gem_seamless", "ukmo": "ukmo_seamless",
           "mf": "meteofrance_seamless"}
@@ -24,24 +33,27 @@ def _lead_column(hourly: dict, lead: int):
 
 
 def fetch_model(lat: float, lon: float, tz: str, model: str, start: str, end: str, get=_get) -> pd.DataFrame:
-    frames = []
-    for a, b in season_chunks(start, end):
+    """df.attrs["missing"] lists winters that could not be fetched."""
+    def one(a: str, b: str):
         params = {"latitude": lat, "longitude": lon, "timezone": tz, "models": model,
                   "hourly": ",".join(f"snowfall_previous_day{lead}" for lead in LEADS),
                   "start_date": a, "end_date": b}
         data = get(PREVIOUS_RUNS_URL, params)
         if data is None:
-            continue
+            return None
         h = data["hourly"]
         hourly = pd.DataFrame({"time": h["time"]})
         for lead in LEADS:
             col = _lead_column(h, lead)
             hourly[f"d{lead}"] = col if col is not None else np.nan
         hourly["date"] = pd.to_datetime(hourly["time"]).dt.date
-        frames.append(hourly.drop(columns="time").groupby("date").sum(min_count=1).reset_index())
-    if not frames:
-        return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True).drop_duplicates("date")
+        return hourly.drop(columns="time").groupby("date").sum(min_count=1).reset_index()
+
+    frames, missing = run_chunks(one, start, end)
+    df = (pd.concat(frames, ignore_index=True).drop_duplicates("date")
+          if frames else pd.DataFrame())
+    df.attrs["missing"] = missing
+    return df
 
 
 def fetch_live(lat: float, lon: float, tz: str, get=_get, days: int = 16) -> pd.DataFrame:
@@ -62,15 +74,24 @@ def fetch_live(lat: float, lon: float, tz: str, get=_get, days: int = 16) -> pd.
     return out
 
 
-def main(start: str = START, end: str | None = None) -> None:
+def main(start: str = START, end: str | None = None,
+         strict: bool = False, resume: bool = False) -> int:
     end = end or (pd.Timestamp.today() - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
     _, stations = load_config()
     RAW.mkdir(parents=True, exist_ok=True)
+    problems = []
     for s in stations:
-        merged = None
-        notes = []
+        path = RAW / f"multimodel_{s.code}.csv"
+        if resume and is_fresh(path, end):
+            print(f"{s.code}: already fetched, skipping")
+            continue
+        merged, notes, bad = None, [], False
         for short, model in MODELS.items():
             df = fetch_model(s.lat, s.lon, s.tz, model, start, end)
+            if df.attrs.get("missing") or df.empty:
+                bad = True
+                problems.append(f"{s.code}/{short}: " + ("NO DATA" if df.empty
+                                                         else f"missing {df.attrs['missing']}"))
             if df.empty:
                 notes.append(f"{short}: NO DATA")
                 continue
@@ -78,12 +99,17 @@ def main(start: str = START, end: str | None = None) -> None:
             merged = df if merged is None else merged.merge(df, on="date", how="outer")
             notes.append(f"{short}: {df[f'{short}_d1'].notna().mean():.0%} filled")
             time.sleep(0.3)
-        if merged is None:
-            print(f"{s.code}: nothing returned")
+        if merged is None or (bad and strict):
+            print(f"{s.code}: not saved ({'; '.join(notes)})")
             continue
-        merged.to_csv(RAW / f"multimodel_{s.code}.csv", index=False)
+        merged.to_csv(path, index=False)
         print(f"{s.code}: {len(merged):,} days | " + ", ".join(notes))
+    if problems:
+        print("\nINCOMPLETE DATA:\n  " + "\n  ".join(problems))
+        return 1 if strict else 0
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    a = cli_args()
+    sys.exit(main(strict=a.strict, resume=a.resume))
