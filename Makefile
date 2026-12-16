@@ -1,4 +1,4 @@
-.PHONY: install test lint labels forecasts prices baseline features train predict experiments probe multimodel dashboard all
+.PHONY: install test lint labels forecasts prices baseline features train predict grade experiments probe multimodel dashboard all
 
 install:
 	pip install -e ".[dev]"
@@ -29,6 +29,9 @@ train:       ## Backtest, fit, and promote champion / fallback / challenger if t
 
 predict:     ## Score today's forecast and append it to the prediction log
 	python -m snowcast.predict
+
+grade:       ## After Dec 25: grade forecasts vs NOAA and write the scorecard
+	python -m snowcast.grade
 
 experiments: ## Reliability diagram + model variants on the same backtest
 	python -m snowcast.experiments

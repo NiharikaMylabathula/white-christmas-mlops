@@ -57,8 +57,21 @@ pip install -e ".[app]"
 make dashboard
 ```
 
-Check out the live dashboard here: https://white-christmas-mlops-gtqwz4y5x4btwbklgnbhem.streamlit.app/
+Deploy free on Streamlit Community Cloud: new app, this repo, branch `main`, main file `app/streamlit_app.py`.
 
+## Grading (after Dec 25)
+
+`python -m snowcast.grade` (also `make grade`) compares the last forecasts with what NOAA recorded for Dec 25 and
+writes `data/predictions/outcomes.csv` and `data/predictions/scorecard.md` (Brier scores for the model, the
+Kalshi market and the base rate). A GitHub Actions workflow runs it daily from Dec 26 to Dec 31, because NOAA
+sometimes reports a day or two late; stations NOAA has not reported stay pending and are never counted as "no snow".
+Kalshi settles on the National Weather Service report. To grade a station exactly as Kalshi settled it, add a row
+`station,snowed` to `data/predictions/outcomes_manual.csv`; manual rows win over NOAA.
+
+## Files that cannot be rebuilt
+
+`data/raw/kalshi_prices.csv` (Kalshi has no price history) and `data/predictions/` (the public record).
+Never delete them.
 
 ## Known limitations
 
