@@ -1,11 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "slot": "challenger",
   "model": "hist_gradient_boosting",
-  "file": "challenger_v1.joblib",
+  "file": "challenger_v2.joblib",
   "benchmark": "trailing15",
-  "skill": 0.40239910389284483,
-  "brier_model": 0.09072570145895541,
+  "skill": 0.40309165779108513,
+  "brier_model": 0.09062056032107345,
   "brier_clim": 0.15181654185921348,
   "n_train": 26949,
   "max_lead": 6,
@@ -37,5 +37,5 @@
     "mm_agree",
     "mm_max"
   ],
-  "trained_at": "2026-12-15T05:53:54+00:00"
+  "trained_at": "2026-12-16T16:57:52+00:00"
 }

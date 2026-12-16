@@ -1,11 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "slot": "current",
   "model": "logistic",
-  "file": "model_v1.joblib",
+  "file": "model_v2.joblib",
   "benchmark": "trailing15",
-  "skill": 0.3997449411238089,
-  "brier_model": 0.09112864727208192,
+  "skill": 0.3997449411238093,
+  "brier_model": 0.09112864727208185,
   "brier_clim": 0.15181654185921348,
   "n_train": 26949,
   "max_lead": 6,
@@ -37,5 +37,5 @@
     "mm_agree",
     "mm_max"
   ],
-  "trained_at": "2026-12-15T05:53:52+00:00"
+  "trained_at": "2026-12-16T16:57:51+00:00"
 }
