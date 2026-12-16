@@ -57,7 +57,8 @@ pip install -e ".[app]"
 make dashboard
 ```
 
-Deploy free on Streamlit Community Cloud: new app, this repo, branch `main`, main file `app/streamlit_app.py`.
+Check out the live dashboard here: https://white-christmas-mlops-gtqwz4y5x4btwbklgnbhem.streamlit.app/
+
 
 ## Grading (after Dec 25)
 
@@ -68,12 +69,8 @@ sometimes reports a day or two late; stations NOAA has not reported stay pending
 Kalshi settles on the National Weather Service report. To grade a station exactly as Kalshi settled it, add a row
 `station,snowed` to `data/predictions/outcomes_manual.csv`; manual rows win over NOAA.
 
-## Files that cannot be rebuilt
 
-`data/raw/kalshi_prices.csv` (Kalshi has no price history) and `data/predictions/` (the public record).
-Never delete them.
-
-## Known limitations
+## Limitations
 
 - Kalshi settles on The Weather Company's reports; labels here come from NOAA. They should almost
   always match, but differences are possible.
