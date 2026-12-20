@@ -57,6 +57,24 @@ Same zip as fix 3.
 - **It worked if:** after a manual "Daily pipeline" run, those cards show "Multi-model forecast" and
   not "Base rate (feed gap)".
 
+## 5. Some cities still on the backup model (fallback_v1) after fix 4
+Zip: snowcast-model-v2.zip
+
+- **What you saw:** the daily run worked, but Detroit, Chicago and Washington, DC used `fallback_v1`.
+- **Why:** the multi-model fetch never raised an error when its requests timed out; it just returned
+  empty columns. So the retry from fix 4 never fired for it. Each failed request also waited up to
+  3 minutes, 3 times over, which is why the scoring step took 8m 50s.
+- **Fix:**
+  - Live requests are smaller (9 days of forecast, not 16) and give up after 40 seconds, not 180.
+  - A model that doesn't answer is asked again in up to 3 rounds. If none answer, the whole station
+    is retried before it falls back.
+  - The daily job runs a second time each day (about 3:47pm ET), as another chance.
+  - `scikit-learn` is pinned below 1.10, because the saved models were trained on 1.9.1 and the
+    runner had loaded them with 1.10.0 (InconsistentVersionWarning).
+- **Files:** `ingest/openmeteo.py`, `ingest/multimodel.py`, `daily.yml`, `pyproject.toml`.
+- **It worked if:** the next daily run's table shows `model_v2` for every station and the scoring
+  step takes a couple of minutes.
+
 ## Not fixes, but added along the way
 - **Grading job** (snowcast-grading.zip): grades Dec 25 against NOAA on Dec 26 and writes the scorecard.
 - **Evals** (snowcast-evals.zip): `make evals` checks for overfitting and writes `docs/EVALS.md`.

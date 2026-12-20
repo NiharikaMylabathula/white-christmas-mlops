@@ -27,6 +27,7 @@ VARS = ["snowfall", "precipitation", "temperature_2m"]
 LEADS = range(1, 8)
 TIMEOUT = (10, 180)  # connect, read (seconds); CI runners get slow answers from Open-Meteo
 RETRIES = 3
+LIVE_TIMEOUT = (10, 40)  # live forecast is a small request: if it hangs, retry, don't wait 3 minutes
 PAUSE = 0.5          # seconds between successful requests, to stay polite
 PASSES = 3           # chunks that failed all retries get this many whole passes
 COOLDOWN = 60        # seconds to wait between passes
@@ -54,11 +55,11 @@ def _daily(hourly: pd.DataFrame) -> pd.DataFrame:
     return daily.reset_index()
 
 
-def _get(url: str, params: dict) -> dict | None:
+def _get(url: str, params: dict, timeout: tuple | None = None) -> dict | None:
     """GET with retries. Returns None (and says why) if the API rejects the request."""
     for attempt in range(1, RETRIES + 1):
         try:
-            r = requests.get(url, params=params, timeout=TIMEOUT)
+            r = requests.get(url, params=params, timeout=timeout or TIMEOUT)
         except requests.exceptions.RequestException as e:
             print(f"    attempt {attempt}/{RETRIES} failed: {type(e).__name__}")
             time.sleep(5 * attempt)
@@ -77,10 +78,11 @@ def _get(url: str, params: dict) -> dict | None:
     return None
 
 
-def fetch_forecast(lat: float, lon: float, tz: str, days: int = 16) -> pd.DataFrame:
+def fetch_forecast(lat: float, lon: float, tz: str, days: int = 9) -> pd.DataFrame:
+    """Live scoring never looks past lead 7, so ask for 9 days: smaller, faster, fewer timeouts."""
     params = {"latitude": lat, "longitude": lon, "timezone": tz,
               "hourly": ",".join(VARS), "forecast_days": days}
-    data = _get(FORECAST_URL, params)
+    data = _get(FORECAST_URL, params, timeout=LIVE_TIMEOUT)
     if data is None:
         raise RuntimeError("Open-Meteo forecast request failed")
     return _daily(pd.DataFrame(data["hourly"]))

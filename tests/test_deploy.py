@@ -120,9 +120,27 @@ def test_fetch_live_parses_suffixed_keys_and_survives_a_failed_model():
             return None  # one model is down
         times = ["2026-12-24", "2026-12-25"]
         return {"daily": {"time": times, f"snowfall_sum_{params['models']}": [0.0, 4.0]}}
-    df = mm.fetch_live(40.0, -73.0, "America/New_York", get=fake)
+    df = mm.fetch_live(40.0, -73.0, "America/New_York", get=fake, wait=0)
     row = df[df["date"] == TARGET].iloc[0]
     assert row["snow_icon"] == 4.0 and row["snow_ukmo"] == 4.0 and np.isnan(row["snow_gem"])
+
+
+def test_fetch_live_asks_a_silent_model_again_in_a_later_round():
+    calls = {"gem": 0}
+
+    def flaky(url, params):
+        if params["models"] == "gem_seamless":
+            calls["gem"] += 1
+            if calls["gem"] < 3:
+                return None
+        return {"daily": {"time": ["2026-12-25"], f"snowfall_sum_{params['models']}": [4.0]}}
+    df = mm.fetch_live(40.0, -73.0, "America/New_York", get=flaky, wait=0)
+    assert calls["gem"] == 3 and df.iloc[0]["snow_gem"] == 4.0
+
+
+def test_fetch_live_raises_when_every_model_is_silent():
+    with pytest.raises(RuntimeError):
+        mm.fetch_live(40.0, -73.0, "America/New_York", get=lambda url, params: None, wait=0)
 
 
 def test_slots_are_independent(tmp_path):

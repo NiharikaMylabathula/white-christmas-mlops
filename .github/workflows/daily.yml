@@ -3,6 +3,7 @@ name: Daily pipeline
 on:
   schedule:
     - cron: "17 12 * * *"   # ~7:17am ET, after the overnight model runs
+    - cron: "47 20 * * *"   # ~3:47pm ET, a second chance if a feed failed in the morning
   workflow_dispatch:         # lets you run it by hand from the Actions tab
 
 permissions:

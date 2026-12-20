@@ -13,6 +13,7 @@ from snowcast.config import RAW, load_config
 from snowcast.ingest.openmeteo import (
     FORECAST_URL,
     LEADS,
+    LIVE_TIMEOUT,
     PREVIOUS_RUNS_URL,
     _get,
     cli_args,
@@ -59,20 +60,43 @@ def fetch_model(lat: float, lon: float, tz: str, model: str, start: str, end: st
     return df
 
 
-def fetch_live(lat: float, lon: float, tz: str, get=_get, days: int = 16) -> pd.DataFrame:
+LIVE_ROUNDS = 3   # a model that did not answer is asked again in later rounds
+LIVE_WAIT = 15    # seconds between rounds
+
+
+def fetch_live(lat: float, lon: float, tz: str, get=_get, days: int = 9,
+               rounds: int | None = None, wait: float | None = None) -> pd.DataFrame:
     """Today's forecast snowfall per model, one row per local day: columns date, snow_icon, ...
-    A model that fails stays NaN; the champion then falls back to a simpler model."""
+    A model that never answers stays NaN (the champion then copes or falls back to a simpler model).
+    If NO model answers, raise, so the caller retries the whole station instead of publishing nothing."""
+    rounds = LIVE_ROUNDS if rounds is None else rounds
+    wait = LIVE_WAIT if wait is None else wait
+    cols = {}
+    for rnd in range(1, rounds + 1):
+        for short, model in MODELS.items():
+            if short in cols:
+                continue
+            params = {"latitude": lat, "longitude": lon, "timezone": tz, "models": model,
+                      "daily": "snowfall_sum", "forecast_days": days}
+            if get is _get:
+                data = get(FORECAST_URL, params, timeout=LIVE_TIMEOUT)
+            else:
+                data = get(FORECAST_URL, params)
+            if data is not None and "daily" in data:
+                d = data["daily"]
+                key = next((k for k in d if k.startswith("snowfall_sum")), None)
+                if key is not None:
+                    cols[short] = pd.DataFrame(
+                        {"date": pd.to_datetime(d["time"]).date, f"snow_{short}": d[key]})
+        if len(cols) == len(MODELS):
+            break
+        if rnd < rounds and wait:
+            time.sleep(wait)
+    if not cols:
+        raise RuntimeError("Open-Meteo multi-model request failed for every model")
     out = None
-    for short, model in MODELS.items():
-        params = {"latitude": lat, "longitude": lon, "timezone": tz, "models": model,
-                  "daily": "snowfall_sum", "forecast_days": days}
-        data = get(FORECAST_URL, params)
-        col = pd.DataFrame(columns=["date", f"snow_{short}"])
-        if data is not None and "daily" in data:
-            d = data["daily"]
-            key = next((k for k in d if k.startswith("snowfall_sum")), None)
-            if key is not None:
-                col = pd.DataFrame({"date": pd.to_datetime(d["time"]).date, f"snow_{short}": d[key]})
+    for short in MODELS:
+        col = cols.get(short, pd.DataFrame(columns=["date", f"snow_{short}"]))
         out = col if out is None else out.merge(col, on="date", how="outer")
     return out
 
