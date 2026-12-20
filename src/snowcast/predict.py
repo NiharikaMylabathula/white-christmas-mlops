@@ -1,10 +1,10 @@
-"""Score today's forecast for the target date and append it to the prediction log.
+"""Score today's forecast for the target date and append it to the public prediction log.
 
-The log is append-only: every run adds timestamped rows, the
+The log is append-only: every run adds timestamped rows and nothing is ever edited, so the
 git history proves what was predicted, and when.
 
 Lead time = days from today (US Eastern) to the target date. For each station:
-- lead 8+        : no forecast skill was measured, so publish the climatology.
+- lead 8+        : no forecast skill was measured, so we publish the climatology.
 - champion       : the multi-model logistic model (leads 1-6), source "model_vN".
 - fallback       : a station-effects logistic model (leads 1-7), source "fallback_vN", used when the
                    champion cannot run (lead 7, or a weather model's forecast is missing).
@@ -13,6 +13,7 @@ Lead time = days from today (US Eastern) to the target date. For each station:
 """
 import json
 import sys
+import time
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
@@ -74,12 +75,19 @@ def score_station(model, meta, prior: float, lead: int, fc: dict | None) -> tupl
     return p, f"model_v{meta['version']}"
 
 
+ATTEMPTS = 3      # a feed that fails is tried again before the station falls back to the base rate
+RETRY_WAIT = 20   # seconds, times the attempt number
+
+
 def _safe(fn, *args, what: str):
-    try:
-        return fn(*args)
-    except Exception as e:  # a feed outage must degrade the forecast, not stop the daily record
-        print(f"WARNING: {what} failed ({type(e).__name__}: {e})")
-        return None
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return fn(*args)
+        except Exception as e:  # a feed outage must degrade the forecast, not stop the daily record
+            print(f"WARNING: {what} failed, attempt {attempt}/{ATTEMPTS} ({type(e).__name__}: {e})")
+            if attempt < ATTEMPTS:
+                time.sleep(RETRY_WAIT * attempt)
+    return None
 
 
 def _day(df: pd.DataFrame | None, target: date) -> dict | None:

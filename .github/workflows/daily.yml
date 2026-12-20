@@ -23,10 +23,12 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
       - name: Kalshi price snapshot
+        continue-on-error: true   # Kalshi is only the benchmark: if it is down, still publish our forecast
         run: python -m snowcast.ingest.kalshi
       - name: Score today's forecast (champion publishes, challenger runs in the shadow)
         run: python -m snowcast.predict
       - name: Commit results
+        if: ${{ !cancelled() }}   # keep whatever was collected even if an earlier step failed
         run: |
           git config user.name "snowcast-bot"
           git config user.email "snowcast-bot@users.noreply.github.com"

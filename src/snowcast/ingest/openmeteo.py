@@ -7,7 +7,9 @@
 Previous-runs requests are split into one request per winter (Nov 1 - Mar 31) and retried,
 because one giant multi-year request times out. A winter that still fails after every retry
 is reported as missing (df.attrs["missing"]); with --strict the run fails instead of training
-on data with holes, and with --resume stations already fetched are not downloaded again.
+on data with holes. With --incremental, files from an earlier run are kept and only the newest
+days are downloaded: archived forecasts for past winters never change, so re-fetching them is waste.
+(--resume only skips stations that are already up to date.)
 """
 import argparse
 import sys
@@ -148,19 +150,51 @@ def is_fresh(path, end: str, slack_days: int = 3) -> bool:
     return last >= pd.Timestamp(end) - pd.Timedelta(days=slack_days)
 
 
+def _norm(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
+    return out
+
+
+def tail_start(existing: pd.DataFrame, start: str, overlap_days: int = 7) -> str | None:
+    """Where to resume downloading. None means the old file is unusable: fetch everything."""
+    if existing is None or existing.empty or "date" not in existing:
+        return None
+    dates = pd.to_datetime(existing["date"])
+    if dates.min() > pd.Timestamp(start) + pd.Timedelta(days=7):
+        return None  # the old file does not reach back to the requested start
+    return max((dates.max() - pd.Timedelta(days=overlap_days)).strftime("%Y-%m-%d"), start)
+
+
+def merge_tail(existing: pd.DataFrame, tail: pd.DataFrame) -> pd.DataFrame:
+    """Old rows plus the newly fetched ones; on overlapping days the new rows win."""
+    both = pd.concat([_norm(existing), _norm(tail)], ignore_index=True)
+    return both.drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
+
+
+def read_existing(path) -> pd.DataFrame | None:
+    try:
+        return pd.read_csv(path) if path.exists() else None
+    except (ValueError, pd.errors.EmptyDataError):
+        return None
+
+
 def main(start: str = "2023-11-01", end: str | None = None,
-         strict: bool = False, resume: bool = False) -> int:
+         strict: bool = False, resume: bool = False, incremental: bool = False) -> int:
     end = end or (date.today() - timedelta(days=1)).isoformat()
     _, stations = load_config()
     RAW.mkdir(parents=True, exist_ok=True)
     problems = []
     for s in stations:
         path = RAW / f"prevruns_{s.code}.csv"
-        if resume and is_fresh(path, end):
+        if (resume or incremental) and is_fresh(path, end):
             print(f"{s.code}: already fetched, skipping")
             continue
-        print(f"{s.code}: fetching archived forecasts {start} -> {end}")
-        df = fetch_previous_runs(s.lat, s.lon, s.tz, start, end)
+        existing = read_existing(path) if incremental else None
+        first = tail_start(existing, start) if existing is not None else None
+        print(f"{s.code}: fetching archived forecasts {first or start} -> {end}"
+              + (" (only the newest days; older ones come from the saved file)" if first else ""))
+        df = fetch_previous_runs(s.lat, s.lon, s.tz, first or start, end)
         missing = df.attrs.get("missing", [])
         if df.empty or missing:
             problems.append(f"{s.code}: " + ("NO DATA" if df.empty else f"missing {missing}"))
@@ -168,6 +202,8 @@ def main(start: str = "2023-11-01", end: str | None = None,
                 continue
         if df.empty:
             continue
+        if first:
+            df = merge_tail(existing, df)
         df.to_csv(path, index=False)
         print(f"{s.code}: {len(df):,} days ({df['date'].min()} -> {df['date'].max()})")
     if problems:
@@ -179,10 +215,12 @@ def main(start: str = "2023-11-01", end: str | None = None,
 def cli_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="fail (exit 1) if any winter is missing")
-    ap.add_argument("--resume", action="store_true", help="skip stations that are already fetched")
+    ap.add_argument("--resume", action="store_true", help="skip stations that are already up to date")
+    ap.add_argument("--incremental", action="store_true",
+                    help="keep earlier files and download only the newest days")
     return ap.parse_args(argv)
 
 
 if __name__ == "__main__":
     a = cli_args()
-    sys.exit(main(strict=a.strict, resume=a.resume))
+    sys.exit(main(strict=a.strict, resume=a.resume, incremental=a.incremental))

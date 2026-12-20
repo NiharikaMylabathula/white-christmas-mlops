@@ -78,3 +78,44 @@ def test_resume_skips_a_station_that_is_already_fresh(monkeypatch, tmp_path):
     assert om.main("2023-11-01", "2024-02-01", strict=True, resume=True) == 0
     assert om.is_fresh(tmp_path / "prevruns_KXXX.csv", "2024-02-01")
     assert not om.is_fresh(tmp_path / "prevruns_KXXX.csv", "2024-06-01")
+
+
+def test_tail_start_resumes_a_week_before_the_last_saved_day():
+    old = pd.DataFrame({"date": ["2023-11-01", "2026-12-15"], "x": [1, 2]})
+    assert om.tail_start(old, "2023-11-01") == "2026-12-08"
+
+
+def test_tail_start_refuses_a_file_that_does_not_reach_back_far_enough():
+    old = pd.DataFrame({"date": ["2025-11-01", "2026-12-15"], "x": [1, 2]})
+    assert om.tail_start(old, "2023-11-01") is None
+    assert om.tail_start(pd.DataFrame(), "2023-11-01") is None
+
+
+def test_merge_tail_keeps_old_rows_and_lets_new_rows_win_on_overlap():
+    import datetime as dt
+    old = pd.DataFrame({"date": ["2026-12-13", "2026-12-14", "2026-12-15"], "x": [1.0, 2.0, 3.0]})
+    new = pd.DataFrame({"date": [dt.date(2026, 12, 15), dt.date(2026, 12, 16)], "x": [30.0, 40.0]})
+    out = om.merge_tail(old, new)
+    assert out["date"].tolist() == ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"]
+    assert out["x"].tolist() == [1.0, 2.0, 30.0, 40.0]
+
+
+def test_incremental_main_downloads_only_the_new_days_and_keeps_history(monkeypatch, tmp_path):
+    import types
+    monkeypatch.setattr(om, "RAW", tmp_path)
+    st = types.SimpleNamespace(code="KXXX", lat=1.0, lon=1.0, tz="UTC")
+    monkeypatch.setattr(om, "load_config", lambda: (None, [st]))
+    pd.DataFrame({"date": ["2023-11-01", "2026-11-30"], "snowfall_previous_day1_sum": [1.0, 2.0]}).to_csv(
+        tmp_path / "prevruns_KXXX.csv", index=False)
+    asked = {}
+
+    def fake(lat, lon, tz, a, b):
+        asked["start"] = a
+        out = pd.DataFrame({"date": ["2026-12-01", "2026-12-02"], "snowfall_previous_day1_sum": [5.0, 6.0]})
+        out.attrs["missing"] = []
+        return out
+    monkeypatch.setattr(om, "fetch_previous_runs", fake)
+    assert om.main("2023-11-01", "2026-12-10", strict=True, incremental=True) == 0
+    assert asked["start"] == "2026-11-23"
+    saved = pd.read_csv(tmp_path / "prevruns_KXXX.csv")
+    assert saved["date"].tolist() == ["2023-11-01", "2026-11-30", "2026-12-01", "2026-12-02"]

@@ -37,3 +37,27 @@ def test_multimodel_long_has_one_row_per_day_and_lead():
             wide[f"{m}_d{lead}"] = 1.0
     long = multimodel_long("KNYC", wide)
     assert len(long) == 2 * 7 and set(long["station"]) == {"KNYC"}
+
+
+def test_incremental_multimodel_merges_new_days_into_the_saved_file(monkeypatch, tmp_path):
+    import types
+    monkeypatch.setattr(mm, "RAW", tmp_path)
+    monkeypatch.setattr(mm, "time", types.SimpleNamespace(sleep=lambda s: None))
+    st = types.SimpleNamespace(code="KXXX", lat=1.0, lon=1.0, tz="UTC")
+    monkeypatch.setattr(mm, "load_config", lambda: (None, [st]))
+    cols = {f"{m}_d{lead}": [1.0, 2.0] for m in mm.MODELS for lead in range(1, 8)}
+    old = pd.DataFrame({"date": ["2024-01-01", "2026-11-30"], **cols})
+    old.to_csv(tmp_path / "multimodel_KXXX.csv", index=False)
+    asked = []
+
+    def fake_fetch_model(lat, lon, tz, model, a, b):
+        asked.append(a)
+        out = pd.DataFrame({"date": ["2026-12-01"], **{f"d{lead}": [9.0] for lead in range(1, 8)}})
+        out.attrs["missing"] = []
+        return out
+    monkeypatch.setattr(mm, "fetch_model", fake_fetch_model)
+    assert mm.main("2024-01-01", "2026-12-10", strict=True, incremental=True) == 0
+    assert set(asked) == {"2026-11-23"}  # one short request per model, not whole winters
+    saved = pd.read_csv(tmp_path / "multimodel_KXXX.csv")
+    assert saved["date"].tolist() == ["2024-01-01", "2026-11-30", "2026-12-01"]
+    assert saved["icon_d1"].tolist() == [1.0, 2.0, 9.0]

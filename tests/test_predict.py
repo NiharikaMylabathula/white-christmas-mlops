@@ -62,3 +62,28 @@ def test_incomplete_forecast_falls_back_instead_of_crashing(registry, tmp_path):
                              "temperature_2m_max": [0.0]})
     out = predict.run(today=date(2026, 12, 22), registry=registry, fetch=gappy, log=tmp_path / "log.csv")
     assert (out["source"] == "climatology_fallback").all() and (out["p_snow"] == 0.25).all()
+
+
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    monkeypatch.setattr(predict, "RETRY_WAIT", 0)
+
+
+def test_failed_forecast_is_retried_before_falling_back(registry, tmp_path):
+    calls = {}
+
+    def flaky(lat, lon, tz):
+        calls[lat] = calls.get(lat, 0) + 1
+        if calls[lat] < 3:
+            raise RuntimeError("Open-Meteo forecast request failed")
+        return _fake_fetch(lat, lon, tz)
+    out = predict.run(today=date(2026, 12, 22), registry=registry, fetch=flaky, log=tmp_path / "log.csv")
+    assert (out["source"] == "model_v1").all()
+    assert all(n == 3 for n in calls.values())
+
+
+def test_feed_that_never_recovers_still_publishes_the_base_rate(registry, tmp_path):
+    def down(lat, lon, tz):
+        raise RuntimeError("down")
+    out = predict.run(today=date(2026, 12, 22), registry=registry, fetch=down, log=tmp_path / "log.csv")
+    assert len(out) == 11 and (out["source"] == "climatology_fallback").all()

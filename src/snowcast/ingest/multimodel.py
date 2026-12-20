@@ -17,7 +17,10 @@ from snowcast.ingest.openmeteo import (
     _get,
     cli_args,
     is_fresh,
+    merge_tail,
+    read_existing,
     run_chunks,
+    tail_start,
 )
 
 MODELS = {"icon": "icon_seamless", "gem": "gem_seamless", "ukmo": "ukmo_seamless",
@@ -75,19 +78,23 @@ def fetch_live(lat: float, lon: float, tz: str, get=_get, days: int = 16) -> pd.
 
 
 def main(start: str = START, end: str | None = None,
-         strict: bool = False, resume: bool = False) -> int:
+         strict: bool = False, resume: bool = False, incremental: bool = False) -> int:
     end = end or (pd.Timestamp.today() - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
     _, stations = load_config()
     RAW.mkdir(parents=True, exist_ok=True)
     problems = []
     for s in stations:
         path = RAW / f"multimodel_{s.code}.csv"
-        if resume and is_fresh(path, end):
+        if (resume or incremental) and is_fresh(path, end):
             print(f"{s.code}: already fetched, skipping")
             continue
+        existing = read_existing(path) if incremental else None
+        first = tail_start(existing, start) if existing is not None else None
+        if first:
+            print(f"{s.code}: only the newest days ({first} -> {end}); older ones come from the saved file")
         merged, notes, bad = None, [], False
         for short, model in MODELS.items():
-            df = fetch_model(s.lat, s.lon, s.tz, model, start, end)
+            df = fetch_model(s.lat, s.lon, s.tz, model, first or start, end)
             if df.attrs.get("missing") or df.empty:
                 bad = True
                 problems.append(f"{s.code}/{short}: " + ("NO DATA" if df.empty
@@ -102,6 +109,8 @@ def main(start: str = START, end: str | None = None,
         if merged is None or (bad and strict):
             print(f"{s.code}: not saved ({'; '.join(notes)})")
             continue
+        if first:
+            merged = merge_tail(existing, merged)
         merged.to_csv(path, index=False)
         print(f"{s.code}: {len(merged):,} days | " + ", ".join(notes))
     if problems:
@@ -112,4 +121,4 @@ def main(start: str = START, end: str | None = None,
 
 if __name__ == "__main__":
     a = cli_args()
-    sys.exit(main(strict=a.strict, resume=a.resume))
+    sys.exit(main(strict=a.strict, resume=a.resume, incremental=a.incremental))

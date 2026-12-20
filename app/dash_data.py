@@ -113,6 +113,7 @@ def compare(latest: pd.DataFrame, market: pd.DataFrame, stations: pd.DataFrame) 
     df = stations.merge(latest, on="station", how="left").merge(market, on="station", how="left")
     df = df.rename(columns={"p_snow": "p_model", "climatology": "p_base"})
     df["edge"] = df["p_model"] - df["p_market"]
+    df.loc[df["source"].astype(str) == "climatology_fallback", "edge"] = float("nan")  # no forecast, so no edge
     df["label"] = df["source"].map(source_label)
     return df.sort_values("p_model", ascending=False).reset_index(drop=True)
 

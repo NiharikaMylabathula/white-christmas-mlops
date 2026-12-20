@@ -148,3 +148,8 @@ def test_train_main_end_to_end_fills_all_three_slots(tmp_path, monkeypatch):
     assert metas["current"]["max_lead"] == 6 and metas["fallback"]["max_lead"] == 7
     assert "mm_agree" in metas["current"]["features"] and "mm_agree" not in metas["fallback"]["features"]
     assert (reg / "climatology.csv").exists() and (reg / "model_v1.joblib").exists()
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_wait(monkeypatch):
+    monkeypatch.setattr(predict, "RETRY_WAIT", 0)

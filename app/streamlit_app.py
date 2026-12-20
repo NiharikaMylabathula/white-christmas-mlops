@@ -207,7 +207,9 @@ st.markdown('<h2 class="sec">Today\'s odds</h2>'
 cols = st.columns(4)
 for i, r in table.iterrows():
     edge = r["edge"]
-    if pd.isna(edge):
+    if str(r["source"]) == "climatology_fallback":
+        pill = '<span class="pill flat">no forecast today</span>'
+    elif pd.isna(edge):
         pill = '<span class="pill flat">no market</span>'
     elif edge >= 0.02:
         pill = f'<span class="pill up">▲ {edge * 100:+.0f} pts</span>'

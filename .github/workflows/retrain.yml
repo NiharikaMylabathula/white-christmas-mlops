@@ -37,8 +37,8 @@ jobs:
         timeout-minutes: 75
         run: |
           python -m snowcast.ingest.ghcn
-          python -m snowcast.ingest.openmeteo --strict --resume
-          python -m snowcast.ingest.multimodel --strict --resume
+          python -m snowcast.ingest.openmeteo --strict --incremental
+          python -m snowcast.ingest.multimodel --strict --incremental
       - name: Keep fetched data so a re-run resumes instead of starting over
         if: always()
         uses: actions/cache/save@v4

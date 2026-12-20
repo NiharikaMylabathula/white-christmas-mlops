@@ -107,3 +107,12 @@ def test_dashboard_renders_end_to_end(tmp_path, monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     sys.modules.pop("dash_data", None)
     sys.path.insert(0, str(APP))
+
+
+def test_base_rate_fallback_cards_show_no_edge():
+    preds = _preds().copy()
+    preds.loc[preds["station"] == "KNYC", "source"] = "climatology_fallback"
+    stations = pd.DataFrame({"station": ["KMSP", "KNYC"], "city": ["Minneapolis", "New York"],
+                             "lat": [1, 2], "lon": [1, 2]})
+    t = dd.compare(dd.latest_predictions(preds), dd.latest_market(_kalshi()), stations).set_index("station")
+    assert pd.isna(t.loc["KNYC", "edge"]) and pd.notna(t.loc["KMSP", "edge"])
