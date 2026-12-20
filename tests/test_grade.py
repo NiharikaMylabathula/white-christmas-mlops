@@ -116,3 +116,44 @@ def test_render_says_when_partial_and_lists_the_mean_brier():
 def test_main_is_a_noop_before_the_day_is_over(tmp_path, monkeypatch):
     monkeypatch.setattr(g, "OUTCOMES", tmp_path / "outcomes.csv")
     assert g.main(today=TARGET) == 0 and not (tmp_path / "outcomes.csv").exists()
+
+
+def test_bootstrap_is_repeatable_and_verdict_follows_the_range():
+    better = pd.Series([-0.05, -0.04, -0.06, -0.05, -0.04, -0.05, -0.06, -0.05])
+    a, b = g.paired_bootstrap(better), g.paired_bootstrap(better)
+    assert a == b and a[2] < 0 and g.verdict(a).startswith("BETTER")
+    worse = g.paired_bootstrap(-better)
+    assert g.verdict(worse).startswith("WORSE")
+    mixed = g.paired_bootstrap(pd.Series([-0.3, 0.3, -0.2, 0.2, -0.1, 0.1, 0.0, 0.05]))
+    assert g.verdict(mixed).startswith("within noise")
+
+
+def test_too_few_stations_gives_no_verdict():
+    assert g.paired_bootstrap(pd.Series([-0.1, -0.2, -0.3])) is None
+    assert g.verdict(None).startswith("no verdict")
+
+
+def _quotes_table():
+    t = pd.DataFrame({"station": ["KMSP", "KNYC", "KSEA"], "outcome": [1, 0, 1],
+                      "p_snow": [0.80, 0.10, 0.40], "p_market": [0.50, 0.30, 0.38]})
+    q = pd.DataFrame({"station": ["KMSP", "KNYC", "KSEA"], "bid": [0.48, 0.28, 0.36],
+                      "ask": [0.52, 0.32, 0.40]})
+    return t, q
+
+
+def test_paper_trades_buy_the_right_side_and_skip_small_edges():
+    t, q = _quotes_table()
+    out = g.paper_trades(t, q).set_index("station")
+    assert set(out.index) == {"KMSP", "KNYC"}                 # KSEA edge is only 2 points
+    assert out.loc["KMSP", "side"] == "YES" and abs(out.loc["KMSP", "price"] - 0.52) < 1e-9
+    assert out.loc["KNYC", "side"] == "NO" and abs(out.loc["KNYC", "price"] - 0.72) < 1e-9
+    fee = 0.07 * 0.52 * 0.48
+    assert abs(out.loc["KMSP", "profit"] - (1 - 0.52 - fee)) < 1e-9
+    assert out.loc["KNYC", "profit"] > 0                      # no snow, and we held NO
+
+
+def test_render_has_the_verdict_and_paper_trade_sections():
+    preds, kal = _preds(), _kalshi()
+    text = g.render(_outcomes(), preds, kal, TARGET, 11)
+    assert "Did the model win?" in text and "no verdict" in text      # only 2 stations graded
+    assert "Hypothetical paper trades" in text and "No station qualified" in text

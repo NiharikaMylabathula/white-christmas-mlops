@@ -1,4 +1,4 @@
-.PHONY: install test lint labels forecasts prices baseline features train predict grade experiments evals probe multimodel dashboard all
+.PHONY: install test lint labels forecasts prices baseline features train predict grade nextday validate lock experiments evals probe multimodel dashboard all
 
 install:
 	pip install -e ".[dev]"
@@ -32,6 +32,15 @@ predict:     ## Score today's forecast and append it to the prediction log
 
 grade:       ## After Dec 25: grade forecasts vs NOAA and write the scorecard
 	python -m snowcast.grade
+
+nextday:     ## Grade the daily next-day forecasts vs NOAA; writes nextday_scorecard.md
+	python -m snowcast.nextday
+
+validate:    ## Sanity-check the prediction and Kalshi files
+	python -m snowcast.validate
+
+lock:        ## Dec 24 only: freeze the final forecasts (refuses on any other day)
+	python -m snowcast.lock
 
 evals:       ## Overfitting checks (shuffle tests, train/test gap, learning curve); writes docs/EVALS.md
 	python -m snowcast.evals

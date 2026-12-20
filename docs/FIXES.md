@@ -76,6 +76,22 @@ Zip: snowcast-model-v2.zip
 - **It worked if:** the next daily run's table shows `model_v2` for every station and the scoring
   step takes a couple of minutes.
 
+## 6. Added on Dec 20, before the Dec 25 grading (new features, not fixes)
+Zip: snowcast-plan-and-lock.zip
+
+- **Grading plan** (`docs/GRADING_PLAN.md`): the win rule, written before the result exists.
+- **Verdict on the scorecard** (`grade.py`): a bootstrap range for model minus market Brier, with the rule
+  "better only if the whole range is below zero". Also a hypothetical paper-trade table (no real money).
+- **Next-day forecasts** (`predict.py`, `nextday.py`): each daily run also forecasts tomorrow from the same
+  download, and `nextday_scorecard.md` grades those against NOAA. This adds about 4 graded forecasts per
+  station by Dec 25. Compared with the base rate only, because Kalshi lists Dec 25 only.
+- **Dec 24 lock** (`lock.py`, `lock.yml`): a final forecast at 5pm ET, frozen with a SHA-256 and the git
+  tag `final-forecast-2026-12-24`. On Dec 25 the daily run publishes nothing new.
+- **Validation** (`validate.py`): sanity checks on the prediction and Kalshi files, run every day.
+- **Input log** (`data/predictions/inputs.csv`): the weather numbers the model saw, for a later drift check.
+- **Model card and architecture diagram** (`docs/MODEL_CARD.md`, `docs/ARCHITECTURE.md`).
+- **Not built:** a drift report, a Dockerfile and Pandera. They could not be tested safely before Dec 25.
+
 ## Not fixes, but added along the way
 - **Grading job** (snowcast-grading.zip): grades Dec 25 against NOAA on Dec 26 and writes the scorecard.
 - **Evals** (snowcast-evals.zip): `make evals` checks for overfitting and writes `docs/EVALS.md`.

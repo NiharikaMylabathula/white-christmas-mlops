@@ -28,6 +28,14 @@ jobs:
         run: python -m snowcast.ingest.kalshi
       - name: Score today's forecast (champion publishes, challenger runs in the shadow)
         run: python -m snowcast.predict
+      - name: Grade yesterday's next-day forecasts
+        if: ${{ !cancelled() }}
+        continue-on-error: true   # extra evidence only: never block the daily record
+        run: python -m snowcast.nextday
+      - name: Check the data files
+        if: ${{ !cancelled() }}
+        continue-on-error: true   # shows up in the run, never stops the commit
+        run: python -m snowcast.validate
       - name: Commit results
         if: ${{ !cancelled() }}   # keep whatever was collected even if an earlier step failed
         run: |
