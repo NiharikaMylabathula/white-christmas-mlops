@@ -69,8 +69,9 @@ Zip: snowcast-model-v2.zip
   - A model that doesn't answer is asked again in up to 3 rounds. If none answer, the whole station
     is retried before it falls back.
   - The daily job runs a second time each day (about 3:47pm ET), as another chance.
-  - `scikit-learn` is pinned below 1.10, because the saved models were trained on 1.9.1 and the
-    runner had loaded them with 1.10.0 (InconsistentVersionWarning).
+  - `scikit-learn` is pinned to 1.10.x so the weekly retrain (which saves the models) and the daily
+    job (which loads them) always use the same version. The first pin was 1.9.x, but the models in
+    the repo had been saved on 1.10.0 by the retrain PR, so it was corrected to 1.10.x.
 - **Files:** `ingest/openmeteo.py`, `ingest/multimodel.py`, `daily.yml`, `pyproject.toml`.
 - **It worked if:** the next daily run's table shows `model_v2` for every station and the scoring
   step takes a couple of minutes.
