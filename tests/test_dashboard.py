@@ -116,3 +116,68 @@ def test_base_rate_fallback_cards_show_no_edge():
                              "lat": [1, 2], "lon": [1, 2]})
     t = dd.compare(dd.latest_predictions(preds), dd.latest_market(_kalshi()), stations).set_index("station")
     assert pd.isna(t.loc["KNYC", "edge"]) and pd.notna(t.loc["KMSP", "edge"])
+
+
+def test_settled_market_rows_and_post_event_quotes_are_ignored():
+    k = pd.concat([_kalshi(), pd.DataFrame([
+        dict(fetched_at="2026-12-26T00:39:00+00:00", code="KMSP", ticker="a", status="active", market_prob=0.995),
+        dict(fetched_at="2026-12-26T17:43:00+00:00", code="KMSP", ticker="a", status="finalized", market_prob=0.5),
+        dict(fetched_at="2026-12-26T17:43:00+00:00", code="KNYC", ticker="b", status="finalized", market_prob=0.5)])])
+    target = date(2026, 12, 25)
+    m = dd.latest_market(k, target).set_index("station")
+    assert m.loc["KMSP", "p_market"] == 0.45 and m.loc["KNYC", "p_market"] == 0.10  # the last real pre-event quotes
+    assert dd.latest_market(k).set_index("station").loc["KMSP", "p_market"] == 0.995  # no target: active rows only
+    assert dd.market_trend(k, target)["p_market"].max() < 0.5 + 1e-9
+    assert dd.latest_market(k[k["status"] == "finalized"], target).empty
+
+
+def test_final_predictions_ignore_runs_on_or_after_the_target_day():
+    p = pd.concat([_preds(), pd.DataFrame([dict(
+        run_at_utc="2026-12-26T12:00:00+00:00", run_date="2026-12-26", target_date="2026-12-25", station="KMSP",
+        lead=-1, source="model_v2", p_snow=0.99, climatology=0.4, model_version=2)])])
+    f = dd.final_predictions(p, date(2026, 12, 25)).set_index("station")
+    assert f.loc["KMSP", "p_snow"] == 0.60
+
+
+def test_event_started_and_markdown_section_helpers():
+    t = date(2026, 12, 25)
+    assert not dd.event_started(t, datetime(2026, 12, 25, 4, 59, tzinfo=UTC))
+    assert dd.event_started(t, datetime(2026, 12, 25, 5, 0, tzinfo=UTC))
+    md = "# T\n\n## Did the model win?\n\nverdict row\n\n## Other\n\nx\n"
+    assert dd.md_section(md, "Did the model win?") == "verdict row"
+    assert dd.md_section(md, "Missing") is None and dd.md_section(None, "x") is None
+
+
+def test_dashboard_renders_after_the_event_with_settled_market_rows(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    root = tmp_path
+    (root / "config").mkdir()
+    cfg = (APP.parent / "config" / "stations.yaml").read_text()
+    cfg = "\n".join("target_date: \"2020-12-25\"" if ln.startswith("target_date") else ln for ln in cfg.splitlines())
+    (root / "config" / "stations.yaml").write_text(cfg)
+    for d in ("data/predictions", "data/raw", "models"):
+        (root / d).mkdir(parents=True)
+    stations = dd.load_stations()["station"].tolist()
+    pd.DataFrame([dict(run_at_utc="2020-12-24T12:00:00+00:00", run_date="2020-12-24", target_date="2020-12-25",
+                       station=s, lead=1, source="model_v2", p_snow=0.4, climatology=0.3, model_version=2)
+                  for s in stations]).to_csv(root / "data/predictions/predictions.csv", index=False)
+    pd.DataFrame([dict(fetched_at=f, code=s, ticker="t", status=st_, yes_bid=b, yes_ask=a, market_prob=(a + b) / 2)
+                  for s in stations
+                  for f, st_, b, a in (("2020-12-24T20:00:00+00:00", "active", 0.3, 0.4),
+                                       ("2020-12-26T20:00:00+00:00", "finalized", 0.0, 1.0))]
+                 ).to_csv(root / "data/raw/kalshi_prices.csv", index=False)
+    (root / "models" / "current.json").write_text(json.dumps(
+        dict(version=2, model="logistic", skill=0.4, trained_at="2026-12-16T00:00:00+00:00")))
+    monkeypatch.setenv("SNOWCAST_SOURCE", "local")
+    monkeypatch.setenv("SNOWCAST_ROOT", str(root))
+    monkeypatch.delitem(sys.modules, "dash_data", raising=False)
+    import streamlit as st
+    st.cache_data.clear()  # the app caches its CSV reads across runs in one process
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60).run()
+    assert not at.exception, [e.value for e in at.exception]
+    page = " ".join(m.value for m in at.markdown)
+    assert "Market 35%" in page and "Market 50%" not in page  # last real quote, not the settled 50%
+    assert "The final odds" in page and "Grading in progress" in page and "1 day out" in page
+    sys.modules.pop("dash_data", None)
+    sys.path.insert(0, str(APP))

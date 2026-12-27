@@ -157,14 +157,25 @@ data = load_all()
 stations = dd.load_stations()
 now = datetime.now(UTC)
 days, hours = dd.countdown(target, now)
+after = dd.event_started(target, now)
+
+if after:
+    tagline = ("A self-grading forecast for the 11 Kalshi snow-on-Christmas cities. "
+               "The final forecast was locked before Christmas Day and is being graded.")
+    tiles = ('<div><span>🔒</span><small>locked</small></div>'
+             f'<div><span>🎄</span><small>{target.strftime("%b %-d")}</small></div>'
+             '<div><span>🎁</span><small>grading</small></div>')
+else:
+    tagline = "A self-grading forecast for the 11 Kalshi snow-on-Christmas cities, updated every morning."
+    tiles = (f'<div><span>{days}</span><small>days</small></div>'
+             f'<div><span>{hours}</span><small>hours</small></div>'
+             f'<div><span>🎁</span><small>{target.strftime("%b %-d")}</small></div>')
 
 st.markdown(
     f"""<div class="hero"><div class="star">⭐</div><h1>Will it <b>snow</b> on Christmas?</h1>
-    <p>A self-grading forecast for the 11 Kalshi snow-on-Christmas cities, updated every morning.</p>
+    <p>{tagline}</p>
     {bulbs()}</div>
-    <div class="count"><div><span>{days}</span><small>days</small></div>
-    <div><span>{hours}</span><small>hours</small></div>
-    <div><span>🎁</span><small>{target.strftime('%b %-d')}</small></div></div>""",
+    <div class="count">{tiles}</div>""",
     unsafe_allow_html=True)
 _, mid, _ = st.columns([2, 1, 2])
 if mid.button("❄️ Let it snow!", width="stretch"):
@@ -175,8 +186,8 @@ if preds is None:
     st.warning("No predictions published yet. The first daily run will populate this page.")
     st.stop()
 
-latest = dd.latest_predictions(preds)
-market = dd.latest_market(data["kalshi"])
+latest = dd.final_predictions(preds, target) if after else dd.latest_predictions(preds)
+market = dd.latest_market(data["kalshi"], target)
 table = dd.compare(latest, market, stations)
 mode, mode_detail = dd.forecast_mode(latest)
 reg = data["reg"]
@@ -184,8 +195,10 @@ champ = reg.get("current") or {}
 updated = pd.to_datetime(latest["run_at_utc"]).max().tz_convert(ZoneInfo("America/New_York"))
 
 c1, c2, c3, c4 = st.columns(4)
+if after:
+    mode, mode_detail = "Final forecast", "Locked before Christmas Day; the daily runs have stopped"
 kpis = [
-    ("Today's engine", mode, mode_detail),
+    ("Today's engine" if not after else "Forecast status", mode, mode_detail),
     ("Backtest skill", f"{champ['skill']:+.2f}" if champ else "—", "vs. historical base rate (0 = no better)"),
     ("Predictions logged", f"{len(preds):,}", f"{preds['run_date'].nunique()} daily runs, timestamped in git"),
     ("Last updated", updated.strftime("%b %-d, %-I:%M %p"), "Eastern time"),
@@ -201,9 +214,14 @@ if mode == "Base rates":
         'switches to live forecasts automatically as Christmas gets close.</div>', unsafe_allow_html=True)
 
 # ---- today's odds -------------------------------------------------------------------------------------
-st.markdown('<h2 class="sec">Today\'s odds</h2>'
-            '<div class="sub">The model\'s probability of any new snow on Dec 25 vs. what the Kalshi market is pricing.</div>',
-            unsafe_allow_html=True)
+if after:
+    st.markdown('<h2 class="sec">The final odds</h2>'
+                '<div class="sub">The locked model forecast for Dec 25 vs. the last Kalshi price before Christmas '
+                'Day began.</div>', unsafe_allow_html=True)
+else:
+    st.markdown('<h2 class="sec">Today\'s odds</h2>'
+                '<div class="sub">The model\'s probability of any new snow on Dec 25 vs. what the Kalshi market is '
+                'pricing.</div>', unsafe_allow_html=True)
 cols = st.columns(4)
 for i, r in table.iterrows():
     edge = r["edge"]
@@ -223,7 +241,7 @@ for i, r in table.iterrows():
         f'<div class="pct">{pct(r["p_model"])}<small>%</small></div>'
         f'<div class="tier">{dd.snow_tier(r["p_model"])}</div>'
         f'<div class="row"><span class="mkt">Market {pct(r["p_market"])}%</span>{pill}</div>'
-        f'<div class="src">{r["label"]} · {int(r["lead"])} days out</div></div>', unsafe_allow_html=True)
+        f'<div class="src">{r["label"]} · {int(r["lead"])} day{"s" if int(r["lead"]) != 1 else ""} out</div></div>', unsafe_allow_html=True)
 
 # ---- charts -------------------------------------------------------------------------------------------
 tab_map, tab_bar, tab_trend = st.tabs(["🗺️ Snow map", "⚖️ Model vs market", "📉 The countdown"])
@@ -254,7 +272,7 @@ with tab_bar:
     st.caption("The market is a benchmark only. It is never an input to the model.")
 
 with tab_trend:
-    tr, mt = dd.trend(preds), dd.market_trend(data["kalshi"])
+    tr, mt = dd.trend(preds), dd.market_trend(data["kalshi"], target)
     default = table["station"].head(4).tolist()
     pick = st.multiselect("Cities", table["station"].tolist(), default=default,
                           format_func=lambda c: table.set_index("station").loc[c, "city"])
@@ -278,11 +296,22 @@ with tab_trend:
 st.markdown('<div class="ribbon">❄ ✦ 🎄 ✦ ❄</div><h2 class="sec">The scoreboard</h2>', unsafe_allow_html=True)
 score = dd.scorecard(data["outcomes"], preds, data["kalshi"], target)
 if score is None:
-    st.markdown(
-        '<div class="note">🎁 <b>Revealed Dec 26.</b> Once NOAA posts the Dec 25 snow reports, this section '
-        'grades three forecasters with the Brier score (lower is better): the model, the Kalshi market, and the '
-        'plain historical base rate. Win or lose, the result gets published.</div>', unsafe_allow_html=True)
+    if after:
+        st.markdown(
+            '<div class="note">🎁 <b>Grading in progress.</b> Christmas has passed and the forecast is locked. '
+            'NOAA has not posted the Dec 25 reports yet; this section fills in as soon as it does, usually within '
+            'a day or two. Win or lose, the result gets published.</div>', unsafe_allow_html=True)
+    else:
+        st.markdown(
+            '<div class="note">🎁 <b>Revealed after Christmas.</b> Once NOAA posts the Dec 25 snow reports, this '
+            'section grades three forecasters with the Brier score (lower is better): the model, the Kalshi '
+            'market, and the plain historical base rate. Win or lose, the result gets published.</div>',
+            unsafe_allow_html=True)
 else:
+    n_graded = len(score)
+    if n_graded < len(stations):
+        st.markdown(f'<div class="note">Graded {n_graded} of {len(stations)} stations so far. NOAA has not '
+                    'reported the rest yet, so these numbers are partial.</div>', unsafe_allow_html=True)
     m1, m2, m3 = st.columns(3)
     for col, (name, key) in zip((m1, m2, m3), (("Model", "brier_model"), ("Kalshi market", "brier_market"),
                                               ("Base rate", "brier_base")), strict=True):
@@ -291,6 +320,10 @@ else:
     show["outcome"] = show["outcome"].map({1: "❄ snowed", 0: "☀ no snow"})
     st.dataframe(show.rename(columns={"p_snow": "model", "p_market": "market", "climatology": "base rate"}),
                  hide_index=True, width="stretch")
+    verdict_md = dd.md_section(dd.read_text(dd.SCORECARD_MD), "Did the model win?")
+    if verdict_md:
+        st.markdown("**Did the model win?**")
+        st.markdown(verdict_md)
 
 # ---- under the hood -----------------------------------------------------------------------------------
 st.markdown('<div class="ribbon">🎁 ✦ ❄ ✦ 🎁</div><h2 class="sec">Under the hood</h2>', unsafe_allow_html=True)

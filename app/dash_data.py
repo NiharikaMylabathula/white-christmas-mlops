@@ -5,6 +5,7 @@ the daily job commits. Set SNOWCAST_SOURCE=local to read the files on disk inste
 """
 import json
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -21,6 +22,7 @@ PREDICTIONS = "data/predictions/predictions.csv"
 SHADOW = "data/predictions/shadow_predictions.csv"
 KALSHI = "data/raw/kalshi_prices.csv"
 OUTCOMES = "data/predictions/outcomes.csv"
+SCORECARD_MD = "data/predictions/scorecard.md"
 
 SOURCE_LABELS = {
     "climatology": "Historical base rate",
@@ -44,6 +46,24 @@ def _read(rel: str, reader):
 def read_csv(rel: str) -> pd.DataFrame | None:
     df = _read(rel, pd.read_csv)
     return None if df is None or df.empty else df
+
+
+def read_text(rel: str) -> str | None:
+    def reader(src):
+        if isinstance(src, Path):
+            return src.read_text()
+        r = requests.get(src, timeout=15)
+        r.raise_for_status()
+        return r.text
+    return _read(rel, reader)
+
+
+def md_section(md: str | None, heading: str) -> str | None:
+    """The body of one '## heading' section of a markdown file, or None."""
+    if not md:
+        return None
+    m = re.search(rf"^## {re.escape(heading)}\s*\n(.*?)(?=^## |\Z)", md, flags=re.S | re.M)
+    return m.group(1).strip() if m else None
 
 
 def read_json(rel: str) -> dict | None:
@@ -93,13 +113,42 @@ def countdown(target: date, now: datetime | None = None) -> tuple[int, int]:
     return seconds // 86400, (seconds % 86400) // 3600
 
 
+def event_start(target: date) -> datetime:
+    """00:00 US Eastern on the target day, as UTC (close enough; matches the grading cutoff)."""
+    return datetime(target.year, target.month, target.day, 5, 0, tzinfo=UTC)
+
+
+def event_started(target: date, now: datetime | None = None) -> bool:
+    return (now or datetime.now(UTC)) >= event_start(target)
+
+
+def final_predictions(preds: pd.DataFrame, target: date) -> pd.DataFrame:
+    """The last forecast logged before the target day (what gets graded); all rows if none predate it."""
+    before = preds[preds["run_date"] < target.isoformat()]
+    return latest_predictions(before if len(before) else preds)
+
+
+def usable_quotes(kalshi: pd.DataFrame | None, target: date | None = None) -> pd.DataFrame | None:
+    """Quotes that mean something: still-active markets, and (with a target) only those taken before the
+    target day began. A settled market reports bid 0 and ask 1, which averages to a fake 50%."""
+    if kalshi is None:
+        return None
+    k = kalshi.copy()
+    if "status" in k.columns:
+        k = k[k["status"].astype(str).eq("active")]
+    if target is not None:
+        k = k[pd.to_datetime(k["fetched_at"], utc=True) < event_start(target)]
+    return k
+
+
 def latest_predictions(preds: pd.DataFrame) -> pd.DataFrame:
     preds = preds.sort_values("run_at_utc")
     return preds.groupby("station", as_index=False).tail(1).reset_index(drop=True)
 
 
-def latest_market(kalshi: pd.DataFrame | None) -> pd.DataFrame:
-    if kalshi is None:
+def latest_market(kalshi: pd.DataFrame | None, target: date | None = None) -> pd.DataFrame:
+    kalshi = usable_quotes(kalshi, target)
+    if kalshi is None or kalshi.empty:
         return pd.DataFrame(columns=["station", "p_market", "fetched_at"])
     k = kalshi.dropna(subset=["market_prob"]).copy()
     k["fetched_at"] = pd.to_datetime(k["fetched_at"], utc=True)
@@ -136,8 +185,9 @@ def trend(preds: pd.DataFrame) -> pd.DataFrame:
     return p.sort_values(["station", "run_date"])
 
 
-def market_trend(kalshi: pd.DataFrame | None) -> pd.DataFrame:
-    if kalshi is None:
+def market_trend(kalshi: pd.DataFrame | None, target: date | None = None) -> pd.DataFrame:
+    kalshi = usable_quotes(kalshi, target)
+    if kalshi is None or kalshi.empty:
         return pd.DataFrame(columns=["station", "day", "p_market"])
     k = kalshi.dropna(subset=["market_prob"]).copy()
     when = pd.to_datetime(k["fetched_at"], utc=True).dt.tz_convert("America/New_York")
