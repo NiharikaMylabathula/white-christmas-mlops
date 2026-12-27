@@ -1,13 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "slot": "fallback",
   "model": "logistic",
-  "file": "fallback_v1.joblib",
+  "file": "fallback_v2.joblib",
   "benchmark": "trailing15",
-  "skill": 0.24906661381095307,
-  "brier_model": 0.11459854714500275,
-  "brier_clim": 0.1526081397533611,
-  "n_train": 30214,
+  "skill": 0.2519727328607033,
+  "brier_model": 0.11351428404525969,
+  "brier_clim": 0.15175153237311229,
+  "n_train": 30977,
   "max_lead": 7,
   "features": [
     "x_prior",
@@ -33,5 +33,5 @@
     "st_KPIT",
     "st_KSEA"
   ],
-  "trained_at": "2026-12-15T05:53:48+00:00"
+  "trained_at": "2026-12-27T16:37:51+00:00"
 }
